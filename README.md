@@ -4,7 +4,7 @@ Finds devices on your home network that a botnet could take over, names them, an
 
 One small program. No account, no cloud, no extra hardware. It opens a page in your browser and takes about 10 seconds.
 
-![The result page. A TV box called MXQ-4K let the check in with no password, and its name matches boxes hijacked by the Kimwolf botnet.](docs/example.png)
+![The result page, with made-up devices. Each network is a house and each device is a window. A red window marks a TV box that lets anyone take it over, and the card beside it says what was seen and what to do.](docs/example.png)
 
 *An example with made-up devices.*
 
@@ -35,6 +35,8 @@ With [Go](https://go.dev/dl/) 1.26 or later, this builds it on your own computer
 ```
 go install github.com/ajvikram/homecheck@latest
 ```
+
+Click a window to see what a device is and to give it a name you know. The List view shows every device with its address.
 
 `homecheck -text` prints the result in the terminal instead of opening a page. Its exit code is 2 when something needs you now.
 

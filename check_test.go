@@ -403,6 +403,48 @@ func TestNewDeviceStaysNewForOneSitting(t *testing.T) {
 	}
 }
 
+func TestPlainNames(t *testing.T) {
+	for name, want := range map[string]string{
+		"cs_0024b1000011aaaa":                              "ChargePoint charger",
+		"Nest-Wifi-point-0123456789abcdef0123456789abcdef": "Nest Wifi point",
+		"Bose-Smart-Soundbar--0123456789abcdef0123456789":  "Bose Smart Soundbar",
+		"ESP_3531BB":       "Smart plug, light or sensor",
+		"KM7D0000":         "Kyocera printer",
+		"Living Room TV":   "Living Room TV",
+		"amazon-lookalike": "amazon-lookalike",
+		"0123456789abcdef": "0123456789abcdef",
+	} {
+		if got := (Device{Name: name}).title(); got != want {
+			t.Errorf("%s became %q", name, got)
+		}
+	}
+}
+
+func TestNameTheyChoseSticks(t *testing.T) {
+	ip := netip.MustParseAddr("10.0.0.5")
+	r := &Result{Devices: []Device{{IP: ip, MAC: "m1", Name: "cs_0024b1000011aaaa", Telnet: 23}}}
+	r.Findings = judge(r, nil)
+	if !r.rename(ip, "Garage charger\x00") || r.Devices[0].Title != "Garage charger" || !strings.HasPrefix(r.Findings[0].Title, "Garage charger still") {
+		t.Fatalf("got %+v", r)
+	}
+	next := &Result{Devices: []Device{{IP: netip.MustParseAddr("10.0.0.9"), MAC: "m1"}}}
+	next.compare(r)
+	if next.Devices[0].Given != "Garage charger" {
+		t.Error("the chosen name was lost when the device moved address")
+	}
+	if r.rename(netip.MustParseAddr("10.0.0.77"), "x") {
+		t.Error("renamed a device that isn't there")
+	}
+}
+
+func TestSameDoorsAreOneFinding(t *testing.T) {
+	r := &Result{Devices: []Device{{IP: loopback, Self: true}}, Doors: []PortMapping{{Outside: 1, Inside: 1, Device: loopback}, {Outside: 2, Inside: 2, Device: loopback}, {Outside: 3, Inside: 22, Device: loopback}}}
+	f := judge(r, nil)
+	if len(f) != 2 || f[0].Level != "act" || len(f[1].Proof) != 2 {
+		t.Errorf("got %+v", f)
+	}
+}
+
 func TestDistantViewKeepsWhatWasLearnedUpClose(t *testing.T) {
 	ip := func(s string) netip.Addr { return netip.MustParseAddr("10.0.0." + s) }
 	near := &Result{Doors: []PortMapping{{Inside: 5555, Device: ip("5")}}, Devices: []Device{{IP: ip("5"), Name: "TV", ADB: &ADB{Port: 5555, Open: true}}}}
@@ -463,6 +505,8 @@ func TestPageIsClosedToOthers(t *testing.T) {
 		{"state without the key", "GET", "/state", host, "", "", 403},
 		{"a disguised address", "GET", "/", "evil.example", "", "", 403},
 		{"a scan without the key", "POST", "/scan", host, "", `{"Mine":true}`, 403},
+		{"a name without the key", "POST", "/name", host, "", `{"Range":"10.0.0.0/24","IP":"10.0.0.5","Name":"x"}`, 403},
+		{"a name for nothing", "POST", "/name", host, key, `{"Range":"10.0.0.0/24","IP":"10.0.0.5","Name":"x"}`, 404},
 		{"nonsense", "POST", "/scan", host, key, `{`, 400},
 	} {
 		if got := ask(c.method, c.path, c.h, c.k, c.body); got != c.want {

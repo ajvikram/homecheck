@@ -26,7 +26,38 @@ func openStore(dir string) *Store {
 	if b, err := os.ReadFile(s.path); err == nil {
 		json.Unmarshal(b, s)
 	}
+	for _, r := range s.Networks {
+		r.setTitles()
+		r.Findings = mergeSame(r.Findings)
+	}
 	return s
+}
+
+func (r *Result) setTitles() {
+	for i := range r.Devices {
+		r.Devices[i].Title = r.Devices[i].title()
+	}
+}
+
+// rename also corrects the findings, which mention the device by name.
+func (r *Result) rename(ip netip.Addr, name string) bool {
+	for i := range r.Devices {
+		d := &r.Devices[i]
+		if d.IP != ip {
+			continue
+		}
+		old := *d
+		d.Given = clean(name)
+		for j := range r.Findings {
+			if f := &r.Findings[j]; f.Device == ip {
+				f.Title = strings.Replace(f.Title, old.inSentence(), d.inSentence(), 1)
+				f.Title = strings.Replace(f.Title, old.atStart(), d.atStart(), 1)
+			}
+		}
+		r.setTitles()
+		return true
+	}
+	return false
 }
 
 func dataDir() string {
@@ -107,6 +138,7 @@ func (r *Result) compare(old *Result) {
 				if d.Name == "" {
 					d.Name = b.Name
 				}
+				d.Given = b.Given
 				if d.Kind == "" {
 					d.Kind = b.Kind
 				}

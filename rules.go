@@ -20,31 +20,25 @@ type Finding struct {
 
 var levels = []string{"act", "fix", "look"}
 
-func (d Device) label() string {
-	switch {
-	case d.Router:
-		return "Your router"
-	case d.Self:
-		return "This computer"
-	case d.Name != "":
-		return d.Name
-	case d.Model != "":
-		return d.Model
-	}
-	return "The device at " + d.IP.String()
-}
-
-// inSentence is the label as it reads in the middle of a sentence.
+// inSentence is the title as it reads in the middle of a sentence.
 func (d Device) inSentence() string {
-	switch {
+	switch t := d.title(); {
+	case t == "Unnamed device":
+		return "the device at " + d.IP.String()
+	case d.Given != "":
+		return t
 	case d.Router:
 		return "your router"
 	case d.Self:
 		return "this computer"
-	case d.Name == "" && d.Model == "":
-		return "the device at " + d.IP.String()
+	default:
+		return t
 	}
-	return d.label()
+}
+
+func (d Device) atStart() string {
+	s := d.inSentence()
+	return strings.ToUpper(s[:1]) + s[1:]
 }
 
 func judge(r *Result, list knownBad) []Finding {
@@ -58,7 +52,7 @@ func judge(r *Result, list knownBad) []Finding {
 		if strings.Contains(strings.ToLower(d.Camera), "hipcam") {
 			out = append(out, Finding{
 				Level: "fix", Device: d.IP,
-				Title:   d.label() + " is a camera with known security holes",
+				Title:   d.atStart() + " is a camera with known security holes",
 				Proof:   []string{fmt.Sprintf("Its video service calls itself %q.", d.Camera), "Flaws are published for cameras with that software: CVE-2022-38970, CVE-2023-50685 and CVE-2024-5096."},
 				Meaning: "This software is inside many no-name cameras, and updates for it are rare. This is a weak spot, not proof of a break-in.",
 				Todo: []string{
@@ -72,7 +66,7 @@ func judge(r *Result, list knownBad) []Finding {
 		if d.Telnet != 0 {
 			out = append(out, Finding{
 				Level: "fix", Device: d.IP,
-				Title:   d.label() + " still uses Telnet",
+				Title:   d.atStart() + " still uses Telnet",
 				Proof:   []string{fmt.Sprintf("Port %d answered with a Telnet login.", d.Telnet)},
 				Meaning: "Telnet sends passwords in plain text, and home botnets look for it. This is a weak spot, not proof of a break-in.",
 				Todo:    []string{"Turn Telnet off in the device's settings.", "If there is no such setting, update it or replace it."},
@@ -108,9 +102,24 @@ func judge(r *Result, list knownBad) []Finding {
 			Innocent: "Phones and laptops change their address on purpose, so a familiar one can look new.",
 		})
 	}
+	out = mergeSame(out)
 	slices.SortStableFunc(out, func(a, b Finding) int {
 		return slices.Index(levels, a.Level) - slices.Index(levels, b.Level)
 	})
+	return out
+}
+
+// mergeSame joins findings that say the same thing about the same device.
+func mergeSame(all []Finding) []Finding {
+	var out []Finding
+	for _, f := range all {
+		i := slices.IndexFunc(out, func(o Finding) bool { return o.Title == f.Title && o.Device == f.Device && o.Meaning == f.Meaning })
+		if i < 0 {
+			out = append(out, f)
+			continue
+		}
+		out[i].Proof = append(out[i].Proof, f.Proof...)
+	}
 	return out
 }
 
@@ -118,7 +127,7 @@ func judgeADB(d Device, list knownBad) Finding {
 	if !d.ADB.Open {
 		return Finding{
 			Level: "look", Device: d.IP,
-			Title:    d.label() + " has Android debugging switched on",
+			Title:    d.atStart() + " has Android debugging switched on",
 			Proof:    []string{fmt.Sprintf("Port %d speaks Android debugging, but asked for approval before letting us in.", d.ADB.Port)},
 			Meaning:  "Someone would have to approve a connection on the screen, so this is not an open door.",
 			Todo:     []string{"If you don't use it, turn it off in Settings, Developer options.", "Never approve a debugging request you didn't start."},
@@ -188,7 +197,7 @@ func newcomers(devices []Device) []string {
 	var out []string
 	for _, d := range devices {
 		if d.New {
-			line := d.label()
+			line := d.atStart()
 			if !strings.Contains(line, d.IP.String()) {
 				line += " (" + d.IP.String() + ")"
 			}

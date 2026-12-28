@@ -20,6 +20,8 @@ type Device struct {
 	IP       netip.Addr
 	MAC      string `json:",omitempty"`
 	Name     string
+	Given    string `json:",omitempty"` // the name the person chose
+	Title    string
 	Kind     string
 	Model    string `json:",omitempty"`
 	Maker    string `json:",omitempty"`
@@ -350,6 +352,9 @@ func (d *Device) guessKind() string {
 		text := strings.ToLower(d.Name + " " + d.Model + " " + d.Maker)
 		return slices.ContainsFunc(words, func(w string) bool { return strings.Contains(text, w) })
 	}
+	if _, kind := plainName(d.Name); kind != "" && !d.Router && !d.Self {
+		return kind
+	}
 	switch {
 	case d.Router:
 		return "Router"
@@ -367,6 +372,8 @@ func (d *Device) guessKind() string {
 		return "Speaker or display"
 	case says("iphone", "ipad", "pixel", "galaxy", "android"):
 		return "Phone or tablet"
+	case says("watch"):
+		return "Watch"
 	case d.Camera != "" || says("camera", "doorbell", "cam ", "blink"):
 		return "Camera"
 	case has("_hap._tcp", "_matter._tcp", "_meshcop._udp") || says("esp_", "esp-", "plug", "rda59xx", "tasmota", "shelly", "thermostat"):

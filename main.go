@@ -126,6 +126,7 @@ func (a *App) scan(ctx context.Context, upstream bool) {
 	for _, r := range results {
 		a.store.remember(r)
 		r.Findings = judge(r, list)
+		r.setTitles()
 	}
 	a.state = State{Phase: "done", Range: n.Prefix.String(), Known: true, Networks: a.store.Networks}
 	if found && !upstream {
@@ -177,6 +178,7 @@ func (a *App) handler(host, key string) http.Handler {
 	})
 	mux.HandleFunc("GET /state", a.sendState)
 	mux.HandleFunc("POST /scan", a.startScan)
+	mux.HandleFunc("POST /name", a.nameDevice)
 
 	// Other web pages must not be able to read results or start a scan, so
 	// every call needs the key and the exact local address.
@@ -226,6 +228,31 @@ func (a *App) startScan(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusAccepted)
 }
 
+func (a *App) nameDevice(w http.ResponseWriter, r *http.Request) {
+	var ask struct {
+		Range netip.Prefix
+		IP    netip.Addr
+		Name  string
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10)).Decode(&ask); err != nil {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for _, n := range a.store.Networks {
+		if n.Range == ask.Range && n.rename(ask.IP, ask.Name) {
+			if err := a.store.save(); err != nil {
+				http.Error(w, "could not save", http.StatusInternalServerError)
+				return
+			}
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+	}
+	http.Error(w, "no such device", http.StatusNotFound)
+}
+
 func openBrowser(address string) {
 	switch runtime.GOOS {
 	case "darwin":
@@ -266,7 +293,7 @@ func (a *App) runText() int {
 			if d.Quiet {
 				kind = strings.TrimSpace(kind + " (quiet)")
 			}
-			fmt.Printf("  %-15s  %-28.28s  %s\n", d.IP, d.label(), kind)
+			fmt.Printf("  %-15s  %-28.28s  %s\n", d.IP, d.Title, kind)
 		}
 		for _, gap := range r.Unknown {
 			fmt.Println("  [not checked]", gap)
