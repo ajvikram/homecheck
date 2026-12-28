@@ -381,6 +381,28 @@ func TestPhoneThatComesHomeIsNotNew(t *testing.T) {
 	}
 }
 
+func TestNewDeviceStaysNewForOneSitting(t *testing.T) {
+	ip := func(s string) netip.Addr { return netip.MustParseAddr("10.0.0." + s) }
+	start := time.Now()
+	check := func(after time.Duration, old *Result, ips ...string) *Result {
+		r := &Result{Scanned: start.Add(after)}
+		for _, s := range ips {
+			r.Devices = append(r.Devices, Device{IP: ip(s)})
+		}
+		if old != nil {
+			r.compare(old)
+		}
+		return r
+	}
+	first := check(0, nil, "5")
+	second := check(24*time.Hour, first, "5", "6")
+	again := check(24*time.Hour+10*time.Second, second, "5", "6")
+	later := check(48*time.Hour, again, "5", "6")
+	if !second.Devices[1].New || !again.Devices[1].New || again.Devices[0].New || later.Devices[1].New {
+		t.Errorf("second %v, again %v, later %v", second.Devices, again.Devices, later.Devices)
+	}
+}
+
 func TestDistantViewKeepsWhatWasLearnedUpClose(t *testing.T) {
 	ip := func(s string) netip.Addr { return netip.MustParseAddr("10.0.0." + s) }
 	near := &Result{Doors: []PortMapping{{Inside: 5555, Device: ip("5")}}, Devices: []Device{{IP: ip("5"), Name: "TV", ADB: &ADB{Port: 5555, Open: true}}}}

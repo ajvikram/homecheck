@@ -75,6 +75,9 @@ func (s *Store) remember(r *Result) {
 	s.Networks = append(s.Networks, r)
 }
 
+// newFor keeps the mark while someone checks again in one sitting.
+const newFor = time.Hour
+
 // compare marks devices never met before and fills gaps from the last check.
 func (r *Result) compare(old *Result) {
 	met := old.Met
@@ -98,6 +101,7 @@ func (r *Result) compare(old *Result) {
 			keys = keys[:1] // the hardware address is the best proof, so it decides alone
 		}
 		known := slices.ContainsFunc(keys, func(k string) bool { return met[k] })
+		stillNew := false
 		for _, k := range keys {
 			if b, ok := before[k]; ok {
 				if d.Name == "" {
@@ -106,10 +110,11 @@ func (r *Result) compare(old *Result) {
 				if d.Kind == "" {
 					d.Kind = b.Kind
 				}
+				stillNew = b.New && r.Scanned.Sub(old.Scanned) < newFor
 				break
 			}
 		}
-		d.New = !known && !r.Distant && !old.Distant && !d.Self
+		d.New = (!known || stillNew) && !r.Distant && !old.Distant && !d.Self
 	}
 	if r.Distant && !old.Distant {
 		// The view through another router shows less, so keep what was learned up close.
