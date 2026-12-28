@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Homecheck</title>
+<style>
+:root{color-scheme:light dark;
+ --paper:light-dark(#eef2f1,#0f1514);--card:light-dark(#fff,#18211f);--ink:light-dark(#13211e,#e4ecea);
+ --soft:light-dark(#53645f,#97a9a4);--line:light-dark(#d3dcd9,#2a3734);--go:light-dark(#0b6152,#4fc3a8);--on-go:light-dark(#fff,#08201b);
+ --act:light-dark(#b3340c,#ff8f66);--act-bg:light-dark(#fdeee8,#331a11);--fix:light-dark(#845400,#f0b94a);--look:light-dark(#2b5a8a,#86b8ea)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.5 ui-rounded,"SF Pro Rounded",system-ui,sans-serif}
+main{max-width:46rem;margin:0 auto;padding:clamp(1.5rem,6vw,4.5rem) 1.25rem 5rem;display:grid;gap:2rem}
+h1{font-size:clamp(1.9rem,5.5vw,2.9rem);line-height:1.12;letter-spacing:-.02em;margin:0;text-wrap:balance;font-weight:700}
+h2{font-size:1.05rem;margin:0 0 .75rem}
+p{margin:0;max-width:62ch}
+.lead{color:var(--soft);font-size:1.08rem;margin-top:.75rem}
+code,.ip{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.86em}
+button{font:inherit;font-weight:650;border:0;border-radius:.7rem;background:var(--go);color:var(--on-go);padding:.7rem 1.25rem;cursor:pointer}
+button.quiet{background:none;color:var(--go);padding:.7rem .25rem}
+button:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:3px solid var(--look);outline-offset:3px}
+label{display:flex;gap:.6rem;align-items:flex-start;margin:1.25rem 0}
+input[type=checkbox]{width:1.15rem;height:1.15rem;margin:.2rem 0 0;accent-color:var(--go)}
+progress{width:100%;height:.55rem;accent-color:var(--go)}
+.path{list-style:none;margin:0;padding:0;display:grid;border-left:3px solid var(--line);margin-left:.5rem}
+.path li{position:relative;padding:.1rem 0 1.1rem 1.5rem}
+.path li:last-child{padding-bottom:0}
+.path li::before{content:"";position:absolute;left:-.56rem;top:.42rem;width:.95rem;height:.95rem;border-radius:50%;background:var(--paper);border:3px solid var(--soft)}
+.path li.checked::before{background:var(--go);border-color:var(--go)}
+.path b{display:block}.path span{color:var(--soft)}
+.finding{background:var(--card);border:1px solid var(--line);border-radius:1rem;padding:1.15rem 1.25rem;display:grid;gap:.7rem}
+.finding.act{background:var(--act-bg);border-color:var(--act)}
+.finding h3{margin:0;font-size:1.15rem;line-height:1.3;overflow-wrap:anywhere}
+.tag{font-size:.82rem;font-weight:700}
+.act .tag{color:var(--act)}.fix .tag{color:var(--fix)}.look .tag{color:var(--look)}
+.finding ul,.finding ol{margin:.2rem 0 0;padding-left:1.25rem}
+.finding strong{font-size:.92rem}
+.finding .maybe{color:var(--soft)}
+.stack{display:grid;gap:.9rem}
+table{width:100%;border-collapse:collapse}
+td{padding:.6rem .5rem .6rem 0;border-top:1px solid var(--line);vertical-align:top;overflow-wrap:anywhere}
+td:last-child{text-align:right;color:var(--soft);white-space:nowrap;padding-right:0}
+td small{display:block;color:var(--soft);font-size:.88rem}
+.new{color:var(--look);font-weight:700;font-size:.82rem;margin-left:.4rem}
+details{border-top:1px solid var(--line);padding-top:1rem}
+summary{cursor:pointer;font-weight:650}
+details[open] summary{margin-bottom:.75rem}
+.limits{color:var(--soft)}.limits ul{padding-left:1.2rem;margin:.4rem 0 0}
+a{color:var(--go)}
+@media (prefers-reduced-motion:no-preference){progress{transition:none}}
+</style>
+<main id="app" aria-live="polite"></main>
+<script>
+const key = location.hash.slice(1), app = document.getElementById("app");
+let drawn = "";
+
+// Device names come from strangers' software, so they are only ever set as text.
+function h(tag, props, ...children) {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...children.flat().filter(c => c != null && c !== false && c !== true));
+  return node;
+}
+const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+const short = range => range.endsWith("/24") ? range.replace(/\.\d+\/24$/, ".x") : range;
+const nameOf = net => net.Label || "Network " + short(net.Range);
+const when = t => new Date(t).toLocaleString([], {weekday: "short", hour: "numeric", minute: "2-digit"});
+
+async function call(path, body) {
+  const options = {headers: {"X-Key": key}};
+  if (body) Object.assign(options, {method: "POST", body: JSON.stringify(body)});
+  return fetch(path, options);
+}
+async function scan(upstream, mine = false) {
+  await call("/scan", {Mine: mine, Upstream: upstream});
+  tick();
+}
+
+const words = {act: "Do this now", fix: "Fix when you can", look: "Take a look"};
+function finding(f) {
+  return h("article", {className: "finding " + f.Level},
+    h("span", {className: "tag"}, words[f.Level]),
+    h("h3", {}, f.Title),
+    h("div", {}, h("strong", {}, "What was seen"), h("ul", {}, f.Proof.map(p => h("li", {}, p)))),
+    h("p", {}, f.Meaning),
+    h("div", {}, h("strong", {}, "What to do"), h("ol", {}, f.Todo.map(t => h("li", {}, t)))),
+    f.Innocent && h("p", {className: "maybe"}, "Could be harmless: " + f.Innocent));
+}
+
+function deviceRow(d) {
+  const about = [d.Kind, d.Maker, d.Model].filter((v, i, all) => v && v !== d.Name && all.indexOf(v) === i);
+  if (d.Quiet) about.push("quiet or switched off");
+  const title = d.Name || (d.Router ? "Router" : d.Self ? "This computer" : "No name given");
+  return h("tr", {},
+    h("td", {}, title, d.New && h("span", {className: "new"}, "New"), about.length > 0 && about[0] !== title && h("small", {}, about.join(", "))),
+    h("td", {className: "ip"}, d.IP));
+}
+
+function path(state) {
+  const items = [h("li", {}, h("b", {}, "The internet"), h("span", {}, "Your address can be checked below."))];
+  for (const net of state.Networks || []) {
+    const here = net.Range === state.Range;
+    items.push(h("li", {className: "checked"}, h("b", {}, nameOf(net) + (here ? " (you're on it now)" : "")),
+      h("span", {}, `${short(net.Range)}, ${count(net.Devices.length, "device", "devices")} checked ${when(net.Scanned)}`)));
+  }
+  if (!(state.Networks || []).some(n => n.Range === state.Range) && state.Range)
+    items.push(h("li", {}, h("b", {}, `Network ${short(state.Range)} (you're on it now)`), h("span", {}, "Not checked yet.")));
+  if ((state.Networks || []).length === 1 && state.Phase === "done" && !state.Upstream)
+    items.push(h("li", {}, h("b", {}, "Do you have a second router or a mesh?"),
+      h("span", {}, "Its devices can hide behind it. Join its Wi-Fi, keep this page open, and check again. Both results stay here.")));
+  return h("ol", {className: "path"}, items);
+}
+
+function start(state) {
+  const agree = h("input", {type: "checkbox"});
+  const go = h("button", {disabled: !state.Known, onclick: () => scan(false, agree.checked)}, "Check " + short(state.Range));
+  agree.onchange = () => go.disabled = !agree.checked;
+  const first = !(state.Networks || []).length;
+  const again = (state.Networks || []).some(n => n.Range === state.Range);
+  return [h("header", {},
+      h("h1", {}, first ? "Is something in your home hacked?" : again ? "Check your home again" : "You're on another network"),
+      h("p", {className: "lead"}, "This looks for the open doors that home botnets use, names the device, and shows what it saw. It takes about 10 seconds.")),
+    h("section", {},
+      !state.Known && h("label", {}, agree, h("span", {}, "This is my own network, or I have permission to check it.")), go),
+    !first && path(state), !first && lists(state), limits()];
+}
+
+function done(state) {
+  const nets = state.Networks || [], found = nets.flatMap(n => n.Findings || []);
+  const devices = nets.reduce((n, net) => n + net.Devices.length, 0);
+  const act = found.filter(f => f.Level === "act").length, rest = found.length - act;
+  const title = act ? `${count(act, "problem needs", "problems need")} you now`
+    : found.length ? found.some(f => f.Level === "fix") ? count(found.filter(f => f.Level === "fix").length, "weak spot to fix", "weak spots to fix") : "Nothing bad found, but take a look at this" : `Nothing bad found on ${count(devices, "device", "devices")}`;
+  return [h("header", {}, h("h1", {}, title),
+      h("p", {className: "lead"}, `${count(devices, "device was", "devices were")} checked. ` + (act ? "" : "None of them lets strangers straight in. That can't promise every device is clean."))),
+    state.Error && h("p", {}, state.Error),
+    state.Upstream && h("section", {className: "finding look"},
+      h("h3", {}, `Is ${state.Upstream} your main router?`),
+      h("p", {}, "There is another router in front of this one. If it's yours, its devices can be checked from here too. If you're not sure, skip it."),
+      h("div", {}, h("button", {onclick: () => scan(true)}, "Yes, check its devices"))),
+    found.length > 0 && h("section", {className: "stack"}, found.map(finding)),
+    nets.some(n => n.Unknown) && h("section", {}, h("h2", {}, "Not checked"),
+      h("ul", {style: "margin:0;padding-left:1.2rem"}, nets.flatMap(n => (n.Unknown || []).map(u => h("li", {}, nets.length > 1 ? nameOf(n) + ": " + u : u))))),
+    h("section", {}, h("h2", {}, "Your networks"), path(state), h("button", {className: "quiet", onclick: () => scan(false)}, "Check again")),
+    lists(state), address(), limits()];
+}
+
+const lists = state => (state.Networks || []).map(net =>
+  h("details", {open: net.Range === state.Range}, h("summary", {}, `${nameOf(net)}: ${count(net.Devices.length, "device", "devices")}`),
+    h("table", {}, h("tbody", {}, net.Devices.map(deviceRow))),
+    net.Hidden && h("p", {className: "limits", style: "margin-top:.75rem"}, "macOS keeps its own device list from this app, so a few silent devices can be missing here. Every address was still tested for open doors.")));
+
+function address() {
+  const link = (href, text) => h("a", {href, target: "_blank", rel: "noreferrer"}, text);
+  return h("section", {}, h("h2", {}, "Check your internet address"),
+    h("p", {}, "These free pages know which home addresses were seen attacking others or being rented out: ",
+      link("https://viz.greynoise.io/ips/me", "GreyNoise"), " and ", link("https://ipinfo.io/my", "IPinfo"),
+      ". Turn off any VPN first. A bad result means some device in your home is involved, but not which one."));
+}
+
+const limits = () => h("section", {className: "limits"}, h("h2", {}, "What this can't see"),
+  h("ul", {},
+    h("li", {}, "Traffic from your other devices. Only the router sees that, so a quiet infection can be missed."),
+    h("li", {}, "Infected apps inside phones and computers. Use their own security tools for those."),
+    h("li", {}, "Devices that are off, asleep or never answer. They may be missing from the list, though every address is still tested for open doors.")),
+  h("p", {style: "margin-top:.75rem"}, "Results stay on this computer. Nothing is changed on any device, and no passwords are tried."));
+
+function draw(state) {
+  const look = JSON.stringify(state.Phase === "scanning" ? "scanning" : state);
+  if (state.Phase === "scanning" && drawn === look) {
+    app.querySelector("progress").value = state.Percent;
+    app.querySelector(".lead").textContent = state.Step + "…";
+    return;
+  }
+  if (drawn === look) return;
+  drawn = look;
+  const view = {
+    ready: start, done,
+    scanning: s => [h("header", {}, h("h1", {}, "Checking your home"), h("p", {className: "lead"}, s.Step + "…")), h("progress", {max: 100, value: s.Percent, ariaLabel: "Progress"})],
+    failed: s => [h("header", {}, h("h1", {}, "Can't check right now"), h("p", {className: "lead"}, s.Error)), h("div", {}, h("button", {onclick: () => scan(false)}, "Try again"))]
+  }[state.Phase](state);
+  app.replaceChildren(...view.flat().filter(Boolean));
+}
+
+let timer;
+async function tick() {
+  clearTimeout(timer);
+  let wait = 3000;
+  try {
+    const reply = await call("/state");
+    if (!reply.ok) throw 0;
+    const state = await reply.json();
+    draw(state);
+    if (state.Phase === "scanning") wait = 400;
+  } catch {
+    drawn = "";
+    app.replaceChildren(h("header", {}, h("h1", {}, "Homecheck has stopped"), h("p", {className: "lead"}, "Start it again to open a new page.")));
+  }
+  timer = setTimeout(tick, wait);
+}
+tick();
+</script>
+</html>
