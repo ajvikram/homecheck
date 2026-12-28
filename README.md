@@ -10,16 +10,33 @@ One small program. No account, no cloud, no extra hardware. It opens a page in y
 
 ## Run it
 
-You need [Go](https://go.dev/dl/) 1.26 or later.
+Download the file for your computer, unzip it and open `homecheck`.
+
+| Computer | Download |
+|---|---|
+| Mac | [homecheck-mac.zip](https://github.com/ajvikram/homecheck/releases/latest/download/homecheck-mac.zip) |
+| Windows | [homecheck-windows.zip](https://github.com/ajvikram/homecheck/releases/latest/download/homecheck-windows.zip) |
+| Linux, Intel or AMD | [homecheck-linux-amd64.tar.gz](https://github.com/ajvikram/homecheck/releases/latest/download/homecheck-linux-amd64.tar.gz) |
+| Linux, ARM | [homecheck-linux-arm64.tar.gz](https://github.com/ajvikram/homecheck/releases/latest/download/homecheck-linux-arm64.tar.gz) |
+
+**The first time, your computer will warn you.** The program isn't signed with a paid Apple or Microsoft account, so neither knows who made it.
+
+- **Mac:** open it once and close the warning. Then go to System Settings, Privacy & Security, scroll down to Security and choose Open Anyway.
+- **Windows:** choose More info, then Run anyway.
+
+If you'd rather not trust a download, you can check it or build it yourself. GitHub builds every download from the code here, and this proves yours is one of them:
+
+```
+gh attestation verify homecheck-mac.zip --repo ajvikram/homecheck
+```
+
+With [Go](https://go.dev/dl/) 1.26 or later, this builds it on your own computer:
 
 ```
 go install github.com/ajvikram/homecheck@latest
-homecheck
 ```
 
-`homecheck` opens the page. `homecheck -text` prints the result in the terminal instead, and its exit code is 2 when something needs you now.
-
-If your terminal can't find `homecheck`, run `~/go/bin/homecheck`.
+`homecheck -text` prints the result in the terminal instead of opening a page. Its exit code is 2 when something needs you now.
 
 Only check a network that is yours, or where you have permission.
 
@@ -51,7 +68,7 @@ A finding is a weak spot, not proof of a break-in. Each one says what was seen, 
 
 macOS 27 hides its device list from apps, so a few silent devices can be missing from the list. Every address is still tested for open doors.
 
-It has been used on real networks on macOS only. On Linux and Windows, only the automatic tests have been run.
+It has been used on real networks on macOS only. On Linux and Windows, only the automatic tests have been run, and each download is started once to see that its page opens.
 
 ## What leaves your computer
 
