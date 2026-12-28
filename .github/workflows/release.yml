@@ -51,6 +51,7 @@ jobs:
           PROGRAM: ${{ matrix.program }}
         run: |
           case "$FILE" in
+            *windows*) powershell -NoProfile -Command "Expand-Archive -Path '$FILE' -DestinationPath ." ;;
             *.zip) unzip -q "$FILE" ;;
             *) tar -xzf "$FILE" ;;
           esac
